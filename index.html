@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warfarin Dose Adjuster</title>
+    <style>
+        body { font-family: 'Sarabun', sans-serif; padding: 20px; background-color: #f4f7f6; color: #333; }
+        .container { max-width: 600px; background: #fff; padding: 25px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); margin: auto; }
+        h2 { text-align: center; color: #2c3e50; }
+        .info-box { background: #e8f4f8; padding: 15px; border-left: 4px solid #3498db; margin-bottom: 20px; border-radius: 4px; font-size: 0.95em; }
+        label { font-weight: bold; margin-top: 15px; display: block; color: #34495e; }
+        input { width: 100%; padding: 12px; margin: 8px 0 20px 0; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; font-size: 1.1em; }
+        .btn-group { display: flex; gap: 10px; margin-bottom: 20px; }
+        button { flex: 1; padding: 12px; color: white; border: none; border-radius: 5px; font-size: 1.1em; cursor: pointer; font-weight: bold; transition: background 0.3s; }
+        .btn-increase { background: #e74c3c; } 
+        .btn-increase:hover { background: #c0392b; }
+        .btn-decrease { background: #3498db; } 
+        .btn-decrease:hover { background: #2980b9; }
+        .result-box { margin-top: 25px; padding: 20px; background: #fdfefe; border: 1px solid #d5dbdb; border-radius: 8px; display: none; }
+        .summary { font-size: 1.1em; margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px solid #eee; text-align: center;}
+        .highlight { color: #27ae60; font-weight: bold; font-size: 1.2em; }
+        .regimen-summary { font-size: 1.1em; line-height: 1.6; color: #2c3e50; background: #f9ebea; padding: 15px; border-radius: 5px; border-left: 4px solid #e74c3c; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>เครื่องมือปรับขนาดยา Warfarin</h2>
+        
+        <div class="info-box">
+            <strong>เงื่อนไข:</strong> คำนวณจากยาขนาด <strong>3 mg</strong> และ <strong>5 mg</strong> (เต็มเม็ด/ครึ่งเม็ด)
+        </div>
+
+        <label for="currentDose">ขนาดยาปัจจุบัน (mg/week):</label>
+        <input type="number" id="currentDose" placeholder="เช่น 21, 25.5" step="0.5">
+
+        <label for="percentAdjust">เปอร์เซ็นต์ที่ต้องการปรับ (%):</label>
+        <input type="number" id="percentAdjust" placeholder="เช่น 10, 15, 20" value="10" step="1">
+
+        <div class="btn-group">
+            <button class="btn-increase" onclick="calculateRegimen('increase')">เพิ่มขนาดยา (+)</button>
+            <button class="btn-decrease" onclick="calculateRegimen('decrease')">ลดขนาดยา (-)</button>
+        </div>
+
+        <div id="output" class="result-box"></div>
+    </div>
+
+    <script>
+        const validDoses = [
+            { dose: 0, text: "งดยา", size: 0, amount: 0 },
+            { dose: 1.5, text: "ครึ่งเม็ด", size: 3, amount: 0.5 },
+            { dose: 2.5, text: "ครึ่งเม็ด", size: 5, amount: 0.5 },
+            { dose: 3.0, text: "1 เม็ด", size: 3, amount: 1 },
+            { dose: 4.5, text: "1 เม็ดครึ่ง", size: 3, amount: 1.5 },
+            { dose: 5.0, text: "1 เม็ด", size: 5, amount: 1 },
+            { dose: 6.0, text: "2 เม็ด", size: 3, amount: 2 },
+            { dose: 7.5, text: "1 เม็ดครึ่ง", size: 5, amount: 1.5 },
+            { dose: 10.0, text: "2 เม็ด", size: 5, amount: 2 }
+        ];
+
+        function calculateRegimen(action) {
+            let current = parseFloat(document.getElementById('currentDose').value);
+            let percent = parseFloat(document.getElementById('percentAdjust').value);
+            let outputDiv = document.getElementById('output');
+
+            if (isNaN(current) || current <= 0 || isNaN(percent) || percent < 0) {
+                alert("กรุณากรอกตัวเลขให้ถูกต้องและครบถ้วนครับ");
+                return;
+            }
+
+            // คำนวณ Target Dose ใหม่
+            let target = (action === 'increase') ? current + (current * (percent / 100)) : current - (current * (percent / 100));
+            // ปัดเศษให้เป็นทศนิยม 2 ตำแหน่งเพื่อป้องกันเศษทศนิยมลอยตัว
+            target = Math.round(target * 100) / 100;
+
+            let bestRegimen = null;
+            let minError = Infinity;
+            let minVariance = Infinity;
+
+            // ค้นหาวิธีการจ่ายยา
+            for (let i = 0; i < validDoses.length; i++) {
+                for (let j = i; j < validDoses.length; j++) {
+                    let penalty = (validDoses[i].size !== validDoses[j].size && validDoses[i].size !== 0 && validDoses[j].size !== 0) ? 50 : 0;
+                    
+                    for (let daysA = 0; daysA <= 7; daysA++) {
+                        let daysB = 7 - daysA;
+                        let sum = (daysA * validDoses[i].dose) + (daysB * validDoses[j].dose);
+                        let error = Math.abs(sum - target);
+                        let variance = Math.abs(validDoses[i].dose - validDoses[j].dose);
+
+                        if (error < minError || (error === minError && variance + penalty < minVariance)) {
+                            minError = error;
+                            minVariance = variance + penalty;
+                            bestRegimen = {
+                                doseA: validDoses[i], daysA: daysA,
+                                doseB: validDoses[j], daysB: daysB,
+                                total: sum
+                            };
+                        }
+                    }
+                }
+            }
+
+            // ลอจิกใหม่: จัดกลุ่มยาที่ใช้ตามจำนวนวันเพื่อป้องกันบั๊กไม่แสดงผล
+            let daysMap = new Map();
+            if (bestRegimen.daysA > 0) {
+                daysMap.set(bestRegimen.doseA, (daysMap.get(bestRegimen.doseA) || 0) + bestRegimen.daysA);
+            }
+            if (bestRegimen.daysB > 0) {
+                daysMap.set(bestRegimen.doseB, (daysMap.get(bestRegimen.doseB) || 0) + bestRegimen.daysB);
+            }
+
+            let regimenTexts = [];
+            daysMap.forEach((days, doseObj) => {
+                if (doseObj.dose === 0) {
+                    regimenTexts.push(`<strong>งดยา</strong> จำนวน <strong>${days}</strong> วัน`);
+                } else {
+                    regimenTexts.push(`ขนาด <strong>${doseObj.size} mg</strong> (${doseObj.text}) จำนวน <strong>${days}</strong> วัน`);
+                }
+            });
+
+            let regimenString = regimenTexts.join(" <br>และ ");
+
+            // สร้าง HTML แสดงผล
+            let actionText = (action === 'increase') ? `เพิ่มขึ้น ${percent}%` : `ลดลง ${percent}%`;
+            let matchText = (bestRegimen.total === target) 
+                ? `<span style="color: #27ae60;">(ตรงตามเป้าหมาย)</span>` 
+                : `<span style="color: #e67e22;">(จัดได้ใกล้เคียงที่สุด)</span>`;
+
+            let html = `<div class="summary">
+                เป้าหมายหลัง${actionText}: <strong>${target} mg/week</strong><br>
+                ขนาดยาที่จัดได้จริง: <span class="highlight">${bestRegimen.total} mg/week</span> <small>${matchText}</small>
+            </div>`;
+
+            html += `<div class="regimen-summary">
+                <strong>คำแนะนำการจ่ายยา (Regimen):</strong><br><br>
+                ${regimenString}
+            </div>`;
+
+            outputDiv.innerHTML = html;
+            outputDiv.style.display = "block";
+        }
+    </script>
+</body>
+</html>
